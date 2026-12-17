@@ -31,7 +31,21 @@
       (with-output-language (arm64 Instruction)
         (list `(sub sp sp ,frame-size)
               `(call ,label)
-              `(add sp sp ,frame-size)))))
+              `(add sp sp ,frame-size))))
+    (define (emit-vector vs)
+      (with-output-language (arm64 Instruction)
+        (list `(mov x0 ,(* (add1 (length vs)) wordsize))
+              (emit-call '_GC_malloc)
+              `(mov x1 ,(length vs))
+              `(str x1 [x0 0])
+              `(str x0 [sp ,stack-index])
+              (for/list ([v vs]
+                         [i (in-naturals 1)])
+                (list (Expr-on-offset v wordsize)
+                      `(ldr x27 [sp ,stack-index])
+                      `(str x0 [x27 ,(* i wordsize)])))
+              `(ldr x0 [sp ,stack-index])
+              `(orr x0 x0 ,vec-tag)))))
   (emit-is-x0-equal-to : Expr (e) -> Instruction ()
                        [,c (define-label if-true end)
                            (list
@@ -59,18 +73,7 @@
                     (list `(mov w0 ,(char->integer c))
                           `(str w0 [x27 ,i])))
                   `(mov x0 x1))]
-        [,v (match-define (vector vs ...) v)
-            (list `(mov x0 ,(* (add1 (length vs)) wordsize))
-                  (emit-call '_GC_malloc)
-                  `(mov x27 x0)
-                  `(mov x0 ,(length vs))
-                  `(str x0 [x27 0])
-                  `(orr x1 x27 ,vec-tag)
-                  (for/list ([v vs]
-                             [i (range (length vs))])
-                    (list (Expr v)
-                          `(str x0 [x27 ,(* (add1 i) wordsize)])))
-                  `(mov x0 x1))]
+        [,v (emit-vector (vector->list v))]
         [(define ,name ,e)
          (define var-offset stack-index)
          (var-set! name var-offset)
@@ -136,18 +139,7 @@
                (emit-call '__scheme_make_closure))]
         [(prim ,op ,e1 ...)
          (case op
-           [(vector) (define vs e1)
-                     (list `(mov x0 ,(* (add1 (length vs)) wordsize))
-                           (emit-call '_GC_malloc)
-                           `(mov x27 x0)
-                           `(mov x0 ,(length vs))
-                           `(str x0 [x27 0])
-                           `(orr x1 x27 ,vec-tag)
-                           (for/list ([v vs]
-                                      [i (range (length vs))])
-                             (list (Expr v)
-                                   `(str x0 [x27 ,(* (add1 i) wordsize)])))
-                           `(mov x0 x1))]
+           [(vector) (emit-vector e1)]
            [(cons) (match-define (list e-car e-cdr) e1)
                    (list (Expr e-cdr)
                          `(str x0 [sp ,stack-index])
@@ -392,4 +384,7 @@
   (check-equal? (compile-and-eval '(vector-ref (make-vector 2 2) 0)) 2)
   (check-equal? (compile-and-eval '(vector? (make-vector 2 2))) #t)
   (check-equal? (compile-and-eval '(vector-length (make-vector 3 #\b))) 3)
+  (check-equal? (compile-and-eval '#(1 #(2))) #(1 #(2)))
+  (check-equal? (compile-and-eval '#(3 #(2 4))) #(3 #(2 4)))
+  (check-equal? (compile-and-eval '(vector 1 (vector 2 (vector 3)) 4)) #(1 #(2 #(3)) 4))
   )
