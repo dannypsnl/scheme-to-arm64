@@ -1,5 +1,5 @@
-const std = @import("std");
 const print = @import("std").debug.print;
+
 pub const WORDSIZE = 8;
 pub const FIXNUM_MASK = 3;
 pub const FIXNUM_TAG = 0;
@@ -21,13 +21,36 @@ fn putchar(x: u8) void {
     print("{c}", .{x});
 }
 
+fn untag(comptime T: type, x: i64, tag: i64) ?[*]T {
+    return @ptrFromInt(@as(usize, @intCast(x - tag)));
+}
+
+fn showPair(x: i64) void {
+    var ptr = untag(i64, x, PAIR_TAG) orelse {
+        print("()", .{});
+        return;
+    };
+    putchar('(');
+    show(ptr[0]);
+    var cdr = ptr[1];
+    while ((cdr & PTR_MASK) == PAIR_TAG) {
+        ptr = untag(i64, cdr, PAIR_TAG) orelse break;
+        putchar(' ');
+        show(ptr[0]);
+        cdr = ptr[1];
+    }
+    if ((cdr & PTR_MASK) != PAIR_TAG) {
+        print(" . ", .{});
+        show(cdr);
+    }
+    putchar(')');
+}
+
 pub fn show(x: i64) void {
     if ((x & FIXNUM_MASK) == FIXNUM_TAG) {
-        // integer
         print("{d}", .{x >> FIXNUM_SHIFT});
     } else if ((x & CHAR_MASK) == CHAR_TAG) {
-        // character
-        const char = @truncate(u8, @intCast(u64, x >> CHAR_SHIFT));
+        const char: u8 = @truncate(@as(u64, @bitCast(x >> CHAR_SHIFT)));
         switch (char) {
             0 => print("#\\nul", .{}),
             ' ' => print("#\\space", .{}),
@@ -35,61 +58,21 @@ pub fn show(x: i64) void {
             else => print("#\\{c}", .{char}),
         }
     } else if ((x & BOOL_MASK) == BOOL_TAG) {
-        // boolean
-        if ((x >> BOOL_SHIFT) != 0) {
-            print("#t", .{});
-        } else {
-            print("#f", .{});
-        }
+        print("{s}", .{if ((x >> BOOL_SHIFT) != 0) "#t" else "#f"});
     } else if ((x & PTR_MASK) == VOID_TAG) {} else if ((x & PTR_MASK) == PAIR_TAG) {
-        var ptr = @intToPtr(?[*]i64, @intCast(usize, x - PAIR_TAG));
-        if (ptr == null) {
-            print("()", .{});
-            return;
-        }
-        // either a list or a dotted pair
-        var car: i64 = ptr.?[0];
-        var cdr: i64 = ptr.?[1];
-        putchar('(');
-        show(car);
-        // show additional space-separated elems
-        while ((cdr & PTR_MASK) == PAIR_TAG) {
-            ptr = @intToPtr(?[*]i64, @intCast(usize, cdr - PAIR_TAG));
-            if (ptr == null) break;
-
-            car = ptr.?[0];
-            cdr = ptr.?[1];
-            putchar(' ');
-            show(car);
-        }
-        // show dotted pair notation if relevant
-        if ((cdr & PTR_MASK) != PAIR_TAG) {
-            print(" . ", .{});
-            show(cdr);
-        }
-        putchar(')');
+        showPair(x);
     } else if ((x & PTR_MASK) == STR_TAG) {
-        const ptr = @intToPtr([*]i64, @intCast(usize, x - STR_TAG));
-        var len: i64 = ptr[0];
-        var body: [*]u8 = @ptrCast([*]u8, ptr + 1);
-        putchar('"');
-        while (len > 0) {
-            putchar(body[0]);
-            body += 1;
-            len -= 1;
-        }
-        putchar('"');
+        const ptr = untag(i64, x, STR_TAG).?;
+        const len: usize = @intCast(ptr[0]);
+        const body: [*]u8 = @ptrCast(ptr + 1);
+        print("\"{s}\"", .{body[0..len]});
     } else if ((x & PTR_MASK) == VEC_TAG) {
-        var ptr = @intToPtr([*]i64, @intCast(usize, x - VEC_TAG));
-        var len: i64 = ptr[0];
-        ptr += 1;
+        const ptr = untag(i64, x, VEC_TAG).?;
+        const len: usize = @intCast(ptr[0]);
         print("#(", .{});
-        while (len > 0) {
-            show(ptr[0]);
-            ptr += 1;
-            len -= 1;
-            if (len != 0)
-                putchar(' ');
+        for ((ptr + 1)[0..len], 0..) |elem, i| {
+            if (i != 0) putchar(' ');
+            show(elem);
         }
         print(")", .{});
     } else if ((x & PTR_MASK) == CLOSURE_TAG) {
