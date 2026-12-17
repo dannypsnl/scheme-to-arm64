@@ -82,7 +82,8 @@
     ; string
     make-string string-ref string? string-length
     ; vector
-    vector make-vector vector-ref vector? vector-length))
+    vector make-vector vector-ref vector? vector-length
+    void))
 (define (primitive? x) (member x primitive-functions))
 (define-language scm/L4
   (extends scm/L3)
