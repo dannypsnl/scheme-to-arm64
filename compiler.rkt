@@ -240,16 +240,17 @@
                                        (Expr len))])
              (list (emit-call (case op [(make-string) '__scheme_make_string] [(make-vector) '__scheme_make_vector]))))]
            [(string-ref vector-ref)
-            (set! stack-index (- stack-index wordsize))
-            (define e (Expr (cadr e1)))
-            (set! stack-index (+ stack-index wordsize))
             (list
              (Expr (car e1))
-             `(add x1 x0 ,(- wordsize (case op [(string-ref) str-tag] [(vector-ref) vec-tag])))
-             e
+             `(str x0 [sp ,stack-index])
+             (Expr-on-offset (cadr e1) wordsize)
+             `(ldr x1 [sp ,stack-index])
+             `(add x1 x1 ,(- wordsize (case op [(string-ref) str-tag] [(vector-ref) vec-tag])))
              ; get index, so now index is in x0
              ; x1 is current pointer, x1 <- x1 + x0>>shift is offset of value
-             `(add x1 x1 x0 lsr ,(case op [(string-ref) fixnum-shift] [(vector-ref) (+ fixnum-shift 2)]))
+             (case op
+               [(string-ref) `(add x1 x1 x0 lsr ,fixnum-shift)]
+               [(vector-ref) `(add x1 x1 x0 lsl ,(- (sub1 (integer-length wordsize)) fixnum-shift))])
              `(ldr x0 [x1 0])
              (case op ; now we convert loaded char back to encoded char
                [(string-ref) (list `(lsl x0 x0 ,char-shift)
@@ -382,6 +383,9 @@
   (check-equal? (compile-and-eval '(vector)) #())
   (check-equal? (compile-and-eval '(make-vector 2 #\c)) #(#\c #\c))
   (check-equal? (compile-and-eval '(vector-ref (make-vector 2 2) 0)) 2)
+  (check-equal? (compile-and-eval '(vector-ref #(10 20 30) 1)) 20)
+  (check-equal? (compile-and-eval '(vector-ref #(10 20 30) 2)) 30)
+  (check-equal? (compile-and-eval '(vector-ref #(10 20 30) (+ 1 1))) 30)
   (check-equal? (compile-and-eval '(vector? (make-vector 2 2))) #t)
   (check-equal? (compile-and-eval '(vector-length (make-vector 3 #\b))) 3)
   (check-equal? (compile-and-eval '#(1 #(2))) #(1 #(2)))
